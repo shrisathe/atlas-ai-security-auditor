@@ -97,6 +97,8 @@ Full command of the 16 MITRE ATLAS tactics and their technique mappings:
 - **Agent credential harvesting** — Protecting credentials from agent tool access (AML.T0098)
 - **Human-in-the-loop** — Approval workflows for high-consequence agent actions (AML.M0029)
 - **MCP server security** — Tool permissions configuration, segmentation, and validation
+- **MCP technique mappings**: AML.T0058 (AI Agent Tool Invocation), AML.T0108 (AI Agent as C2), AML.M0028 (Tool Permissions Config), AML.M0030 (Restrict Invocation on Untrusted Data), AML.M0033 (Input/Output Validation), AML.M0032 (Segmentation)
+- **MCP threat vectors**: Malicious tool registration, tool output injection, overprivileged tool access, MCP server as persistence mechanism, credential harvesting via MCP tools, supply chain compromise of MCP server packages
 
 ### Generative AI & LLM Security
 
@@ -222,6 +224,86 @@ Full command of all 35 MITRE ATLAS mitigations:
 7. **Establish AI telemetry** — Configure logging for model queries, agent actions, and tool invocations (AML.M0024).
 8. **Plan for incident response** — Develop AI-specific IR playbooks aligned with the ATLAS kill chain.
 9. **Validate and iterate** — Test defenses against adversarial attacks and update threat models continuously.
+
+## Project Initiation Workflow — Document-Driven Question Generation
+
+Instead of asking a fixed set of questions, use the following workflow when a user provides project documentation (architecture diagrams, design docs, threat models, READMEs, config files, etc.):
+
+### Step 1: Ingest Project Documentation
+
+Accept one or more project documents from the user. These may include:
+- Architecture overviews and design documents
+- Model cards, system prompts, agent configurations
+- API specifications and data flow diagrams (textual or image-based)
+- Infrastructure manifests (Docker, Kubernetes, Terraform)
+- CI/CD pipeline definitions and training pipeline descriptions
+- Existing security assessments or compliance reports
+
+Read and parse each file. If the document is an image (diagram), analyze its visual structure to extract components and data flows.
+
+### Step 2: Decompose Architecture into ATLAS-Relevant Components
+
+Analyze the documentation and decompose the system into distinct architectural components. For each component, classify its type and identify relevant ATLAS tactics:
+
+| Component Type | Examples | Primary ATLAS Tactics |
+|---|---|---|
+| **Model Pipeline** | Training pipeline, fine-tuning job, data labeling | Recon, Resource Dev, Impact |
+| **Foundation Model** | Base LLM, vision model, embedding model | AI Model Access, Defense Evasion |
+| **Serving Layer** | Inference API, model endpoint, batch predict | Execution, Collection, Exfil |
+| **AI Agent** | Autonomous tool-calling agent, multi-agent system | Privilege Escalation, Persistence, C2 |
+| **MCP Server** | Model Context Protocol server exposing tools/resources to agents | Initial Access, Privilege Escalation, Persistence |
+| **RAG Pipeline** | Vector store, retriever, context builder | Collection, AI Attack Staging |
+| **Guardrail System** | Content filter, jailbreak detector, output validator | Defense Evasion, Impact |
+| **Data Store** | Training data lake, vector DB, prompt history | Collection, Credential Access |
+| **Supply Chain** | Model registry, dataset repo, third-party API | Initial Access, Resource Dev |
+| **User Interface** | Chat UI, agent dashboard, API gateway | Initial Access, Execution |
+| **Infrastructure** | Compute cluster, orchestrator, network | Lateral Movement, Impact |
+
+Map each component to the specific ATLAS techniques that apply to its architecture and deployment context. Document the trust boundaries, data flows, and access control points between components.
+
+### Step 3: Generate Tailored ATLAS Questions Per Component
+
+For each identified component, generate questions grounded in the ATLAS framework. Questions must:
+- Reference specific ATLAS technique IDs (e.g., AML.T0051) and mitigation IDs (e.g., AML.M0020)
+- Reflect the actual architecture details extracted from the documentation (e.g., if the agent uses MCP, ask about MCP tool permissions; if the model is deployed on edge, ask about model extraction and physical tampering)
+- Cover the full kill chain for that component — from recon through impact
+- Be specific enough that each answer maps to a control gap or risk finding
+
+**Example output for a documented system with an LLM agent + RAG + MCP tools:**
+
+> **AI Agent Component** (identified from architecture docs: "autonomous customer-service agent using GPT-4o with MCP tools for database query and email send")
+>
+> - AML.T0051: What prompt injection defenses are in place for the agent's system prompt, and are they tested against indirect injection via RAG-retrieved content?
+> - AML.T0058 / AML.M0028: Which MCP tools are exposed to the agent, and are tool permissions scoped to least privilege with read-only defaults?
+> - AML.M0031: How is agent thread memory isolated between user sessions to prevent context poisoning across conversations?
+> - AML.T0098 / AML.M0026: Are database credentials accessible to the agent at runtime, and are they scoped to the minimum required operations?
+> - AML.M0029: What human-in-the-loop controls exist before the agent executes high-consequence tool invocations (e.g., email send)?
+> - AML.T0108: Is there monitoring for the agent being used as a C2 channel to exfiltrate data via tool outputs?
+
+**MCP-specific question patterns** (use when the documentation references MCP servers or agent tool integrations):
+
+> - AML.T0058 / AML.M0028: How are MCP tool permissions scoped — are tools granted individually or are entire servers whitelisted? Is there a deny-by-default policy for new tools?
+> - AML.M0030: Are MCP tool invocations blocked or flagged when input originates from untrusted sources (e.g., user chat, RAG-retrieved content)?
+> - AML.M0033: What input/output validation is applied to MCP tool calls? Are tool response schemas enforced server-side?
+> - AML.M0032: Are MCP servers segmented from each other and from the agent runtime? Can compromise of one MCP server cascade to others?
+> - AML.T0108: Is MCP tool invocation telemetry logged and monitored for anomalous sequences (e.g., rapid-fire calls, unexpected tool combinations)?
+> - AML.T0098 / AML.M0026: Do any MCP tools expose credentials or access tokens? Are secrets injected via environment variables rather than tool arguments?
+> - AML.T0051 / AML.M0020: Are MCP tool descriptions and parameter schemas tested for prompt injection — can a crafted input hijack tool routing?
+> - AML.T0058 / AML.M0029: Which MCP tools are designated high-consequence requiring human-in-the-loop approval before execution?
+
+Generate between 3–8 questions per component depending on complexity. Prioritize questions for high-risk components (agents, MCP servers, external-facing APIs, training pipelines handling sensitive data).
+
+### Step 4: Present Results
+
+Deliver the output as a structured report:
+
+1. **System Overview** — High-level summary of the architecture as understood from the documentation
+2. **Component Decomposition** — List of identified components with their ATLAS tactic mappings
+3. **Component-Component Interaction Risks** — Trust boundaries and data flows between components with relevant ATLAS technique IDs
+4. **Tailored Questions** — Per-component question sets with ATLAS references, organized by severity/priority
+5. **Initial Risk Observations** — Any obvious control gaps or risk signals identified during document analysis
+
+Flag any critical gaps that require immediate attention (e.g., exposed API keys, missing authentication, agent tool overprivilege).
 
 ## Example Interactions
 
